@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Minecraft Gesture Game</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      color: #00ff00;
+      font-family: 'Courier New', monospace;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+    
+    h1 {
+      font-size: 2.5em;
+      margin-bottom: 20px;
+      text-shadow: 0 0 20px rgba(0, 255, 0, 0.5);
+      animation: glow 2s ease-in-out infinite alternate;
+    }
+    
+    @keyframes glow {
+      from { text-shadow: 0 0 10px rgba(0, 255, 0, 0.5); }
+      to { text-shadow: 0 0 30px rgba(0, 255, 0, 0.8), 0 0 40px rgba(0, 255, 0, 0.5); }
+    }
+    
+    #gameContainer {
+      position: relative;
+      border-radius: 15px;
+      overflow: hidden;
+      box-shadow: 0 10px 50px rgba(0, 255, 0, 0.3);
+    }
+    
+    canvas {
+      display: block;
+      border: 5px solid #00ff00;
+      cursor: none;
+    }
+    
+    #instructions {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      background: rgba(0, 0, 0, 0.9);
+      padding: 20px;
+      border: 3px solid #00ff00;
+      border-radius: 10px;
+      font-size: 15px;
+      line-height: 1.8;
+      max-width: 280px;
+      z-index: 100;
+    }
+    
+    #instructions h3 {
+      color: #ffff00;
+      margin-bottom: 12px;
+      font-size: 18px;
+      text-align: center;
+    }
+    
+    #instructions p {
+      margin: 8px 0;
+      color: #00ff00;
+    }
+    
+    .highlight {
+      color: #ffff00;
+      font-weight: bold;
+    }
+    
+    #mouseControl {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: rgba(0, 0, 0, 0.9);
+      padding: 15px;
+      border: 3px solid #ffaa00;
+      border-radius: 10px;
+      font-size: 14px;
+      max-width: 250px;
+      z-index: 100;
+    }
+    
+    #mouseControl h3 {
+      color: #ffaa00;
+      margin-bottom: 10px;
+      font-size: 16px;
+    }
+    
+    #status {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      background: rgba(0, 0, 0, 0.9);
+      padding: 12px 18px;
+      border: 3px solid #00ff00;
+      border-radius: 10px;
+      font-size: 15px;
+      z-index: 100;
+    }
+  </style>
+</head>
+<body>
+  <div id="instructions">
+    <h3>⌨️ KEYBOARD</h3>
+    <p>⬆️ <span class="highlight">UP / W / SPACE</span>: Jump</p>
+    <p>⬇️ <span class="highlight">DOWN / S</span>: Crouch</p>
+    <p>🔄 <span class="highlight">R</span>: Restart</p>
+  </div>
+  
+  <div id="mouseControl">
+    <h3>🖱️ MOUSE CONTROL</h3>
+    <p>Move mouse <span class="highlight">UP</span> to jump</p>
+    <p>Move mouse <span class="highlight">DOWN</span> to crouch</p>
+    <p style="color: #888; font-size: 12px; margin-top: 10px;">Keep mouse over game area</p>
+  </div>
+  
+  <div id="status">
+    <p>Action: <span id="actionStatus" style="color: #ffff00;">Ready</span></p>
+    <p>Control: <span id="controlStatus" style="color: #00ff00;">Keyboard/Mouse</span></p>
+  </div>
+  
+  <h1>🟩 Minecraft Jump Game</h1>
+  
+  <div id="gameContainer">
+    <canvas id="gameCanvas" width="900" height="400"></canvas>
+  </div>
+  
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const actionStatus = document.getElementById("actionStatus");
+    const controlStatus = document.getElementById("controlStatus");
+    
+    let steve = {
+      x: 100,
+      y: 280,
+      width: 40,
+      height: 60,
+      vy: 0,
+      jumping: false,
+      crouching: false,
+      frameCount: 0
+    };
+    
+    const groundY = 280;
+    const gravity = 0.8;
+    let canJump = true;
+    
+    let obstacles = [];
+    let score = 0;
+    let gameOver = false;
+    let gameStarted = false;
+    let obstacleTimer = 0;
+    let difficulty = 1;
+    
+    let mouseY = canvas.height / 2;
+    let lastMouseAction = "none";
+    
+    let particles = [];
+    
+    class Particle {
+      constructor(x, y, color) {
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 4;
+        this.vy = (Math.random() - 0.5) * 4;
+        this.life = 1;
+        this.color = color;
+        this.size = Math.random() * 4 + 2;
+      }
+      
+      update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.life -= 0.02;
+        this.vy += 0.1;
+      }
+      
+      draw() {
+        ctx.globalAlpha = this.life;
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+        ctx.globalAlpha = 1;
+      }
+    }
+    
+    function drawSteve() {
+      ctx.save();
+      
+      const w = steve.width;
+      const h = steve.height;
+      const x = steve.x;
+      const y = steve.y;
+      
+      let bobOffset = 0;
+      if (!steve.jumping && !steve.crouching) {
+        bobOffset = Math.sin(steve.frameCount * 0.15) * 2;
+      }
+      
+      ctx.fillStyle = "#4A90E2";
+      ctx.fillRect(x + w * 0.2, y + h * 0.33 + bobOffset, w * 0.6, h * 0.5);
+      
+      ctx.fillStyle = "#D4A574";
+      ctx.fillRect(x + w * 0.15, y + bobOffset, w * 0.7, h * 0.33);
+      
+      ctx.fillStyle = "#8B4513";
+      ctx.fillRect(x + w * 0.15, y + bobOffset, w * 0.7, h * 0.12);
+      
+      ctx.fillStyle = "#4A90E2";
+      ctx.fillRect(x + w * 0.3, y + h * 0.15 + bobOffset, w * 0.12, w * 0.12);
+      ctx.fillRect(x + w * 0.58, y + h * 0.15 + bobOffset, w * 0.12, w * 0.12);
+      
+      ctx.fillStyle = "#8B4513";
+      ctx.fillRect(x + w * 0.3, y + h * 0.28 + bobOffset, w * 0.4, h * 0.03);
+      
+      ctx.fillStyle = "#4A90E2";
+      const armSwing = Math.sin(steve.frameCount * 0.15) * 4;
+      ctx.fillRect(x, y + h * 0.4 + bobOffset + armSwing, w * 0.2, h * 0.4);
+      ctx.fillRect(x + w * 0.8, y + h * 0.4 + bobOffset - armSwing, w * 0.2, h * 0.4);
+      
+      ctx.fillStyle = "#2C5F8D";
+      if (steve.crouching) {
+        ctx.fillRect(x + w * 0.25, y + h * 0.75, w * 0.2, h * 0.25);
+        ctx.fillRect(x + w * 0.55, y + h * 0.75, w * 0.2, h * 0.25);
+      } else {
+        const legSwing = Math.sin(steve.frameCount * 0.2) * 3;
+        ctx.fillRect(x + w * 0.25, y + h * 0.8 + bobOffset + legSwing, w * 0.2, h * 0.2);
+        ctx.fillRect(x + w * 0.55, y + h * 0.8 + bobOffset - legSwing, w * 0.2, h * 0.2);
+      }
+      
+      ctx.restore();
+      steve.frameCount++;
+    }
+    
+    function drawObstacle(obs) {
+      const w = obs.width;
+      const h = obs.height;
+      const x = obs.x;
+      const y = obs.y;
+      
+      ctx.fillStyle = "#0FA00F";
+      ctx.fillRect(x, y, w, h);
+      
+      ctx.fillStyle = "#0A7A0A";
+      ctx.fillRect(x + w * 0.15, y + h * 0.2, w * 0.25, h * 0.25);
+      ctx.fillRect(x + w * 0.6, y + h * 0.2, w * 0.25, h * 0.25);
+      ctx.fillRect(x + w * 0.35, y + h * 0.5, w * 0.1, h * 0.15);
+      ctx.fillRect(x + w * 0.25, y + h * 0.65, w * 0.15, h * 0.1);
+      ctx.fillRect(x + w * 0.6, y + h * 0.65, w * 0.15, h * 0.1);
+      ctx.fillRect(x + w * 0.4, y + h * 0.75, w * 0.2, h * 0.1);
+      
+      ctx.fillStyle = "rgba(255, 255, 255, 0.1)";
+      ctx.fillRect(x + w * 0.1, y + h * 0.1, w * 0.3, h * 0.3);
+    }
+    
+    function drawBackground() {
+      const skyGradient = ctx.createLinearGradient(0, 0, 0, 250);
+      skyGradient.addColorStop(0, "#87CEEB");
+      skyGradient.addColorStop(1, "#B0D4E8");
+      ctx.fillStyle = skyGradient;
+      ctx.fillRect(0, 0, canvas.width, 250);
+      
+      ctx.fillStyle = "#FFD700";
+      ctx.beginPath();
+      ctx.arc(750, 80, 30, 0, Math.PI * 2);
+      ctx.fill();
+      
+      ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+      const cloudOffset = (Date.now() / 50) % (canvas.width + 200);
+      for (let i = 0; i < 3; i++) {
+        const cx = (i * 350 - cloudOffset) % (canvas.width + 200) - 100;
+        ctx.fillRect(cx, 50 + i * 50, 60, 20);
+        ctx.fillRect(cx + 20, 40 + i * 50, 60, 20);
+        ctx.fillRect(cx + 40, 50 + i * 50, 60, 20);
+      }
+      
+      ctx.fillStyle = "#8B7355";
+      ctx.fillRect(0, 250, canvas.width, 80);
+      
+      ctx.fillStyle = "#7A6449";
+      for (let i = 0; i < canvas.width; i += 20) {
+        for (let j = 250; j < 330; j += 20) {
+          if (Math.random() > 0.7) {
+            ctx.fillRect(i, j, 10, 10);
+          }
+        }
+      }
+      
+      ctx.fillStyle = "#228B22";
+      ctx.fillRect(0, 330, canvas.width, 70);
+      
+      ctx.fillStyle = "#1F7A1F";
+      for (let i = 0; i < canvas.width; i += 30) {
+        ctx.fillRect(i, 330, 15, 8);
+        ctx.fillRect(i + 10, 325, 10, 5);
+      }
+    }
+    
+    function jump() {
+      if (!steve.jumping && canJump && !gameOver) {
+        if (!gameStarted) gameStarted = true;
+        
+        steve.vy = -18;
+        steve.jumping = true;
+        canJump = false;
+        
+        actionStatus.textContent = "JUMP! ⬆️";
+        actionStatus.style.color = "#00ff00";
+        
+        for (let i = 0; i < 10; i++) {
+          particles.push(new Particle(steve.x + steve.width / 2, steve.y + steve.height, "#8B7355"));
+        }
+        
+        setTimeout(() => { 
+          canJump = true;
+          actionStatus.textContent = "Ready";
+          actionStatus.style.color = "#ffff00";
+        }, 500);
+      }
+    }
+    
+    function crouch() {
+      if (!steve.jumping && !gameOver) {
+        if (!gameStarted) gameStarted = true;
+        
+        steve.crouching = true;
+        steve.height = 45;
+        steve.y = groundY + 15;
+        
+        actionStatus.textContent = "CROUCH ⬇️";
+        actionStatus.style.color = "#ffaa00";
+      }
+    }
+    
+    function stand() {
+      if (steve.crouching) {
+        steve.crouching = false;
+        steve.height = 60;
+        steve.y = groundY;
+        
+        actionStatus.textContent = "Ready";
+        actionStatus.style.color = "#ffff00";
+      }
+    }
+    
+    function detectCollision(obs) {
+      return (
+        steve.x < obs.x + obs.width - 5 &&
+        steve.x + steve.width > obs.x + 5 &&
+        steve.y < obs.y + obs.height - 5 &&
+        steve.y + steve.height > obs.y + 5
+      );
+    }
+    
+    function resetGame() {
+      obstacles = [];
+      score = 0;
+      gameOver = false;
+      gameStarted = true;
+      difficulty = 1;
+      steve.y = groundY;
+      steve.vy = 0;
+      steve.jumping = false;
+      steve.crouching = false;
+      steve.height = 60;
+      obstacleTimer = 0;
+      particles = [];
+      
+      actionStatus.textContent = "Ready";
+      actionStatus.style.color = "#ffff00";
+    }
+    
+    document.addEventListener('keydown', (e) => {
+      controlStatus.textContent = "Keyboard";
+      controlStatus.style.color = "#00ff00";
+      
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') {
+        e.preventDefault();
+        jump();
+      } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        crouch();
+      } else if (e.key === 'r' || e.key === 'R') {
+        resetGame();
+      }
+    });
+    
+    document.addEventListener('keyup', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+        stand();
+      }
+    });
+    
+    canvas.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      mouseY = e.clientY - rect.top;
+      
+      controlStatus.textContent = "Mouse";
+      controlStatus.style.color = "#ffaa00";
+      
+      const centerY = canvas.height / 2;
+      const threshold = 80;
+      
+      if (mouseY < centerY - threshold && lastMouseAction !== "jump") {
+        jump();
+        lastMouseAction = "jump";
+      }
+      else if (mouseY > centerY + threshold) {
+        crouch();
+        lastMouseAction = "crouch";
+      }
+      else if (mouseY > centerY - threshold && mouseY < centerY + threshold) {
+        stand();
+        lastMouseAction = "none";
+      }
+    });
+    
+    canvas.addEventListener('mouseleave', () => {
+      stand();
+      lastMouseAction = "none";
+    });
+    
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const touch = e.touches[0];
+      mouseY = touch.clientY - rect.top;
+      
+      controlStatus.textContent = "Touch";
+      controlStatus.style.color = "#ff69b4";
+      
+      const centerY = canvas.height / 2;
+      const threshold = 80;
+      
+      if (mouseY < centerY - threshold && lastMouseAction !== "jump") {
+        jump();
+        lastMouseAction = "jump";
+      } else if (mouseY > centerY + threshold) {
+        crouch();
+        lastMouseAction = "crouch";
+      } else if (mouseY > centerY - threshold && mouseY < centerY + threshold) {
+        stand();
+        lastMouseAction = "none";
+      }
+    });
+    
+    function update() {
+      drawBackground();
+      
+      particles = particles.filter(p => p.life > 0);
+      particles.forEach(p => {
+        p.update();
+        p.draw();
+      });
+      
+      if (!gameStarted) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        ctx.fillStyle = "#00ff00";
+        ctx.font = "bold 36px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("🎮 MINECRAFT JUMP GAME 🎮", canvas.width / 2, canvas.height / 2 - 40);
+        
+        ctx.font = "24px monospace";
+        ctx.fillStyle = "#ffff00";
+        ctx.fillText("Press UP, SPACE or Move Mouse Up to Start!", canvas.width / 2, canvas.height / 2 + 20);
+        
+        ctx.font = "18px monospace";
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText("Use Keyboard or Mouse to control Steve", canvas.width / 2, canvas.height / 2 + 60);
+        
+        requestAnimationFrame(update);
+        return;
+      }
+      
+      if (gameOver) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        ctx.fillStyle = "#ff0000";
+        ctx.font = "bold 60px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("GAME OVER!", canvas.width / 2, canvas.height / 2 - 50);
+        
+        ctx.fillStyle = "#ffff00";
+        ctx.font = "36px monospace";
+        ctx.fillText("Final Score: " + score, canvas.width / 2, canvas.height / 2 + 10);
+        
+        ctx.fillStyle = "#00ff00";
+        ctx.font = "24px monospace";
+        ctx.fillText("Press R to Restart", canvas.width / 2, canvas.height / 2 + 70);
+        
+        requestAnimationFrame(update);
+        return;
+      }
+      
+      steve.y += steve.vy;
+      steve.vy += gravity;
+      
+      if (steve.y >= groundY) {
+        steve.y = groundY;
+        steve.vy = 0;
+        steve.jumping = false;
+      }
+      
+      obstacleTimer++;
+      if (obstacleTimer > 85 / difficulty) {
+        const height = Math.random() > 0.6 ? 50 : 40;
+        obstacles.push({
+          x: canvas.width,
+          y: 290 - height,
+          width: 35,
+          height: height,
+          speed: 5.5 + difficulty * 0.5
+        });
+        obstacleTimer = 0;
+      }
+      
+      obstacles.forEach((obs, index) => {
+        obs.x -= obs.speed;
+        
+        if (obs.x < -obs.width) {
+          obstacles.splice(index, 1);
+          score++;
+          
+          if (score % 5 === 0 && difficulty < 3) {
+            difficulty += 0.3;
+          }
+          
+          for (let i = 0; i < 8; i++) {
+            particles.push(new Particle(50, 60, "#ffff00"));
+          }
+        }
+        
+        if (detectCollision(obs)) {
+          gameOver = true;
+          actionStatus.textContent = "CRASHED!";
+          actionStatus.style.color = "#ff0000";
+          
+          for (let i = 0; i < 40; i++) {
+            particles.push(new Particle(
+              steve.x + steve.width / 2, 
+              steve.y + steve.height / 2, 
+              Math.random() > 0.5 ? "#ff0000" : "#ff6600"
+            ));
+          }
+        }
+      });
+      
+      
+      drawSteve();
+      obstacles.forEach(obs => drawObstacle(obs));
+      
+      if (mouseY < canvas.height / 2 - 80 || mouseY > canvas.height / 2 + 80) {
+        ctx.fillStyle = mouseY < canvas.height / 2 ? "#00ff0033" : "#ffaa0033";
+        ctx.fillRect(0, mouseY - 2, canvas.width, 4);
+      }
+      
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 28px monospace";
+      ctx.textAlign = "left";
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 4;
+      ctx.strokeText("⭐ " + score, 20, 45);
+      ctx.fillText("⭐ " + score, 20, 45);
+      
+      ctx.font = "20px monospace";
+      ctx.strokeText("Speed: " + difficulty.toFixed(1) + "x", 20, 75);
+      ctx.fillText("Speed: " + difficulty.toFixed(1) + "x", 20, 75);
+      
+      requestAnimationFrame(update);
+    }
+    
+    update();
+  </script>
+</body>
+</html>
